@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>My Product Catalog (Offline)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  body { 
+    background:#ffffff; 
+    color:#000000; 
+    font-family: Arial, sans-serif; 
+    margin:0; 
+  }
+
+  header {
+    background:#f5f5f5; 
+    border-bottom:1px solid #ccc; 
+    padding:12px 16px; 
+    display:flex; 
+    align-items:center; 
+    gap:12px;
+    position:sticky;
+    top:0;
+  }
+
+  h1 { margin:0; font-size:1.3rem; }
+  .grow { flex:1; }
+
+  input[type="text"], textarea, input[type="file"], button {
+    width:100%;
+    padding:10px;
+    border-radius:6px;
+    border:1px solid #ccc;
+    font-size:14px;
+    color:#000;
+  }
+
+  button {
+    background:#2d7ef7;
+    color:white;
+    border:none;
+    cursor:pointer;
+    margin-top:10px;
+  }
+
+  button:hover {
+    background:#1c6be0;
+  }
+
+  #editor {
+    width:300px;
+    background:#fafafa;
+    border-right:1px solid #ddd;
+    padding:16px;
+    height:100vh;
+    overflow-y:auto;
+    position:fixed;
+    left:0;
+    top:0;
+    padding-top:80px;
+  }
+
+  main {
+    margin-left:320px;
+    padding:20px;
+  }
+
+  #catalog {
+    display:grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap:16px;
+  }
+
+  .card {
+    background:white;
+    border:1px solid #ccc;
+    border-radius:8px;
+    padding:10px;
+  }
+
+  .cover img {
+    width:100%;
+    border-radius:6px;
+  }
+
+  .thumbs img {
+    width:60px;
+    height:60px;
+    object-fit:cover;
+    margin-right:5px;
+    border-radius:6px;
+    border:1px solid #ccc;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>My Product Catalog</h1>
+  <div class="grow"></div>
+  <span id="countPill">0 / 25 items</span>
+</header>
+
+<!-- EDITOR PANEL ALWAYS VISIBLE -->
+<div id="editor">
+  <h2>Add / Edit Product</h2>
+
+  <label>Title*</label>
+  <input id="title" type="text">
+
+  <label>Description*</label>
+  <textarea id="description" rows="5"></textarea>
+
+  <label>Price (optional)</label>
+  <input id="price" type="text">
+
+  <label>Photos (up to 6)</label>
+  <input id="images" type="file" accept="image/*" multiple>
+  <div id="thumbs" class="thumbs"></div>
+
+  <button id="saveBtn">Save Item</button>
+  <button id="resetForm" style="background:#888;">Clear Form</button>
+</div>
+
+<main>
+  <div id="catalog"></div>
+</main>
+
+<script>
+const MAX_PRODUCTS = 25;
+let products = [];
+let editingId = null;
+
+function uid(){ return "p_"+Math.random().toString(36).slice(2); }
+
+function saveToLS(){
+  localStorage.setItem("catalog_v1", JSON.stringify(products));
+}
+function loadFromLS(){
+  let raw = localStorage.getItem("catalog_v1");
+  if(raw) products = JSON.parse(raw);
+}
+
+function render(){
+  document.getElementById("countPill").textContent =
+    products.length + " / " + MAX_PRODUCTS + " items";
+
+  let wrap = document.getElementById("catalog");
+  wrap.innerHTML="";
+
+  products.forEach(p=>{
+    let div=document.createElement("div");
+    div.className="card";
+
+    div.innerHTML = `
+      <div class="cover">
+        ${p.photos.length ? `<img src="${p.photos[0]}">` : `<div>No image</div>`}
+      </div>
+      <h3>${p.title}</h3>
+      <p>${p.description}</p>
+      ${p.price ? `<strong>${p.price}</strong>` : ""}
+      <button onclick="editItem('${p.id}')">Edit</button>
+      <button onclick="deleteItem('${p.id}')" style="background:#c33;">Delete</button>
+    `;
+
+    wrap.appendChild(div);
+  });
+}
+
+async function fileToDataURL(file){
+  return new Promise(res=>{
+    let fr=new FileReader();
+    fr.onload=()=>res(fr.result);
+    fr.readAsDataURL(file);
+  })
+}
+
+async function saveItem(){
+  if(!editingId && products.length >= MAX_PRODUCTS){
+    alert("Limit reached (25)");
+    return;
+  }
+
+  let title=document.getElementById("title").value.trim();
+  let desc=document.getElementById("description").value.trim();
+  let price=document.getElementById("price").value.trim();
+
+  if(!title || !desc){ alert("Title and Description required"); return; }
+
+  let photos=[];
+  let files=[...document.getElementById("images").files].slice(0,6);
+  for(let f of files){
+    let base=await fileToDataURL(f);
+    photos.push(base);
+  }
+
+  if(editingId){
+    let p=products.find(x=>x.id===editingId);
+    p.title=title;
+    p.description=desc;
+    p.price=price;
+    if(files.length) p.photos=photos;
+  } else {
+    products.unshift({id:uid(), title, description:desc, price, photos});
+  }
+
+  saveToLS();
+  resetForm();
+  render();
+}
+
+function resetForm(){
+  editingId=null;
+  title.value="";
+  description.value="";
+  price.value="";
+  images.value="";
+  thumbs.innerHTML="";
+}
+
+function editItem(id){
+  let p=products.find(x=>x.id===id);
+  editingId=id;
+
+  title.value=p.title;
+  description.value=p.description;
+  price.value=p.price;
+  thumbs.innerHTML="";
+
+  p.photos.forEach(src=>{
+    let img=new Image();
+    img.src=src;
+    img.style.width="60px";
+    img.style.height="60px";
+    img.style.marginRight="5px";
+    thumbs.appendChild(img);
+  });
+}
+
+function deleteItem(id){
+  if(!confirm("Delete this item?")) return;
+  products=products.filter(p=>p.id!==id);
+  saveToLS();
+  render();
+}
+
+document.getElementById("images").addEventListener("change", ()=>{
+  thumbs.innerHTML="";
+  [...images.files].slice(0,6).forEach(f=>{
+    let img=new Image();
+    img.src=URL.createObjectURL(f);
+    img.style.width="60px";
+    img.style.height="60px";
+    img.style.objectFit="cover";
+    img.style.marginRight="5px";
+    thumbs.appendChild(img);
+  })
+});
+
+document.getElementById("saveBtn").onclick=saveItem;
+document.getElementById("resetForm").onclick=resetForm;
+
+loadFromLS();
+render();
+</script>
+</body>
+</html>
